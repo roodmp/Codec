@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Microphone access is needed to record audio for speech-to-text transcription.</string>
+    <key>CFBundleName</key>
+    <string>Codec</string>
+    <key>CFBundleDisplayName</key>
+    <string>Codec</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.mrood.Codec</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>LSUIElement</key>
+    <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>com.mrood.Codec</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>codec</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>
