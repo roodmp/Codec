@@ -1,19 +1,6 @@
 import Cocoa
 import SwiftUI
 
-// MARK: - Transparent hosting view
-// NSHostingView renders a background even with layer.backgroundColor = .clear
-// because isOpaque defaults to true. Subclassing is the only reliable fix.
-private final class TransparentHostingView<Content: View>: NSHostingView<Content> {
-    override var isOpaque: Bool { false }
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        wantsLayer = true
-        layer?.backgroundColor = .clear
-        layer?.isOpaque = false
-    }
-}
-
 // MARK: - Overlay position
 
 enum OverlayPosition: String, CaseIterable {
@@ -282,25 +269,8 @@ struct DictationOverlayView: View {
     }
 }
 
-// MARK: - Pulsing record dot
-
-struct RecordingDot: View {
-    @State private var pulsing = false
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(Color.red.opacity(0.3))
-                .scaleEffect(pulsing ? 1.8 : 1.0)
-                .opacity(pulsing ? 0 : 1)
-                .animation(.easeOut(duration: 1.0).repeatForever(autoreverses: false),
-                           value: pulsing)
-            Circle()
-                .fill(Color.red)
-        }
-        .onAppear { pulsing = true }
-    }
-}
+// RecordingDot is now PulsingDot in Extensions.swift
+typealias RecordingDot = PulsingDot
 
 // MARK: - Live waveform bars
 
