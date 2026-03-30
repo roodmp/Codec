@@ -7,6 +7,7 @@ import SwiftWhisper
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general = "General"
     case transcription = "Transcription"
+    case meetings = "Meetings"
     case permissions = "Permissions"
     case about = "About"
 
@@ -16,6 +17,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .general: "gearshape"
         case .transcription: "waveform"
+        case .meetings: "video.badge.waveform"
         case .permissions: "lock.shield"
         case .about: "info.circle"
         }
@@ -48,6 +50,8 @@ struct SettingsView: View {
                     GeneralSettingsView()
                 case .transcription:
                     TranscriptionSettingsView()
+                case .meetings:
+                    MeetingSettingsView()
                 case .permissions:
                     PermissionsSettingsView()
                 case .about:
@@ -98,6 +102,7 @@ private struct GeneralSettingsView: View {
     @AppStorage("showDictationPill") var showOverlayPill = true
 
     @AppStorage("overlayPosition") var overlayPosition = "topCenter"
+    @AppStorage("liveTranscriptionPreview") var livePreview = true
     @AppStorage("selectedInputDeviceID") var selectedDeviceID: Int = 0
     @AppStorage("outputMode") var outputMode = "pasteAndClipboard"
     @State private var inputDevices: [AudioInputDevice] = []
@@ -146,6 +151,16 @@ private struct GeneralSettingsView: View {
                         Text("Bottom").tag("bottomCenter")
                     }
                     .padding(.vertical, 4)
+
+                    Toggle("Live transcription preview", isOn: $livePreview)
+                        .toggleStyle(.switch)
+                        .padding(.vertical, 4)
+
+                    if livePreview {
+                        Text("Shows a live text preview while recording. Uses additional memory with larger models.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(DS.textTertiary)
+                    }
                 }
             }
 
@@ -260,10 +275,11 @@ private struct TranscriptionSettingsView: View {
 
 private struct PermissionsSettingsView: View {
     @State private var micGranted = false
+    @State private var screenRecordingGranted = false
 
     var body: some View {
         Form {
-            Section("Required Permissions") {
+            Section("Dictation") {
                 HStack {
                     Text("Microphone")
                     Spacer()
@@ -302,6 +318,29 @@ private struct PermissionsSettingsView: View {
                 }
                 .padding(.vertical, 4)
             }
+
+            Section("Meetings") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Screen Recording")
+                        Text("Required to capture meeting audio from other apps")
+                            .font(.system(size: 11))
+                            .foregroundStyle(DS.textTertiary)
+                    }
+                    Spacer()
+                    if screenRecordingGranted {
+                        Text("Granted")
+                            .font(.system(size: 11))
+                            .foregroundStyle(DS.textTertiary)
+                    } else {
+                        Button("Open System Settings") {
+                            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+                        }
+                        .buttonStyle(PillButtonStyle(color: DS.accentBlue))
+                    }
+                }
+                .padding(.vertical, 4)
+            }
         }
         .formStyle(.grouped)
         .task {
@@ -315,6 +354,7 @@ private struct PermissionsSettingsView: View {
 
     private func refreshPermissions() {
         micGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        screenRecordingGranted = SystemAudioCaptureService.hasScreenRecordingPermission()
     }
 }
 

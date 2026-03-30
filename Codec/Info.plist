@@ -4,6 +4,8 @@
 <dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>Microphone access is needed to record audio for speech-to-text transcription.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>Screen Recording permission is needed to capture meeting audio from other apps for transcription.</string>
     <key>CFBundleName</key>
     <string>Codec</string>
     <key>CFBundleDisplayName</key>

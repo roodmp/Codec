@@ -9,23 +9,63 @@ struct CodecApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            Button(action: { appDelegate.triggerDictation() }) {
-                HStack {
-                    Text("Dictate")
-                    Spacer()
-                    Text(appDelegate.hotkeyService.currentCombo.displayName)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Divider()
-            Button("Settings") {
-                appDelegate.openSettings()
-            }
-            Button("Quit") {
-                NSApplication.shared.terminate(nil)
-            }
+            MenuBarContent(appDelegate: appDelegate)
         } label: {
             MenuBarLabel(appDelegate: appDelegate)
+        }
+    }
+}
+
+struct MenuBarContent: View {
+    @ObservedObject var appDelegate: AppDelegate
+
+    var body: some View {
+        Button(action: { appDelegate.triggerDictation() }) {
+            HStack {
+                Text("Dictate")
+                Spacer()
+                Text(appDelegate.hotkeyService.currentCombo.displayName)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        if let meetingService = appDelegate.meetingService {
+            MeetingMenuSection(meetingService: meetingService)
+        }
+        Divider()
+        Button("Settings") {
+            appDelegate.openSettings()
+        }
+        Button("Quit") {
+            NSApplication.shared.terminate(nil)
+        }
+    }
+}
+
+// MARK: - Meeting menu section
+
+struct MeetingMenuSection: View {
+    @ObservedObject var meetingService: MeetingRecordingService
+
+    var body: some View {
+        switch meetingService.state {
+        case .recording(let app):
+            HStack {
+                Text("Recording: \(app)")
+                Spacer()
+                Text(AudioRecorderService.formatDuration(meetingService.recordingDuration))
+                    .foregroundStyle(.secondary)
+            }
+            Button("Stop Recording") {
+                meetingService.stopRecording()
+            }
+        case .transcribing(let progress):
+            Text("Transcribing... \(Int(progress * 100))%")
+        case .saved:
+            Text("Transcription saved")
+        case .idle, .prompted, .error:
+            Button("Record Meeting") {
+                meetingService.startManualRecording()
+            }
         }
     }
 }
@@ -72,16 +112,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var recordingTimerText: String = ""
 
     private var dictationService: DictationService?
+    @Published private(set) var meetingService: MeetingRecordingService?
     private var overlayWindow: DictationOverlayWindow?
     private var settingsWindow: NSWindow?
     private var timerCancellable: AnyCancellable?
+    private var meetingStateCancellable: AnyCancellable?
+    private var meetingTimerCancellable: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let recorder = AudioRecorderService()
+        let streamingPreview = StreamingPreviewService(
+            whisperService: whisperService,
+            audioRecorder: recorder
+        )
         dictationService = DictationService(
             audioRecorder: recorder,
+            whisperService: whisperService,
+            streamingPreview: streamingPreview
+        )
+
+        // Meeting notetaker services
+        let callDetection = CallDetectionService()
+        let systemAudioCapture = SystemAudioCaptureService()
+        let meeting = MeetingRecordingService(
+            callDetection: callDetection,
+            audioCapture: systemAudioCapture,
             whisperService: whisperService
         )
+        meeting.setup()
+        meetingService = meeting
+        setupMeetingObserver()
 
         autoSelectModel()
         setupOverlay()
@@ -106,6 +166,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    // MARK: - Meeting observer
+
+    private func setupMeetingObserver() {
+        guard let meeting = meetingService else { return }
+        meetingStateCancellable = meeting.$state
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] state in
+                self?.updateMenuBarForMeeting(state: state)
+            }
+    }
+
+    private func updateMenuBarForMeeting(state: MeetingState) {
+        switch state {
+        case .recording:
+            menuBarFilled = true
+            menuBarTint = DS.meetingGreen
+            // Show meeting duration in menu bar
+            meetingTimerCancellable = meetingService?.$recordingDuration
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self] duration in
+                    self?.recordingTimerText = AudioRecorderService.formatDuration(duration)
+                }
+        case .transcribing:
+            menuBarFilled = true
+            menuBarTint = DS.accentBlue
+            meetingTimerCancellable?.cancel()
+            meetingTimerCancellable = nil
+            recordingTimerText = ""
+        default:
+            meetingTimerCancellable?.cancel()
+            meetingTimerCancellable = nil
+            // Only reset if dictation isn't also active
+            if case .idle = dictationService?.state ?? .idle {
+                menuBarFilled = false
+                menuBarTint = .gray
+                recordingTimerText = ""
+            }
+        }
+    }
+
     // MARK: - Overlay
 
     private func setupOverlay() {
@@ -126,9 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
                 self.timerCancellable = service.$recordingDuration
                     .receive(on: DispatchQueue.main)
                     .sink { duration in
-                        let mins = Int(duration) / 60
-                        let secs = Int(duration) % 60
-                        self.recordingTimerText = String(format: "%d:%02d", mins, secs)
+                        self.recordingTimerText = AudioRecorderService.formatDuration(duration)
                     }
             } else {
                 self.timerCancellable?.cancel()
@@ -164,14 +262,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
 
     func openSettings() {
         if settingsWindow == nil {
-            let view = SettingsView()
-                .environmentObject(whisperService)
-                .environmentObject(modelManager)
-                .environmentObject(hotkeyService)
-            let hosting = NSHostingController(rootView: view)
+            let hosting: NSViewController
+            if let meeting = meetingService {
+                let view = SettingsView()
+                    .environmentObject(whisperService)
+                    .environmentObject(modelManager)
+                    .environmentObject(hotkeyService)
+                    .environmentObject(meeting)
+                hosting = NSHostingController(rootView: view)
+            } else {
+                let view = SettingsView()
+                    .environmentObject(whisperService)
+                    .environmentObject(modelManager)
+                    .environmentObject(hotkeyService)
+                hosting = NSHostingController(rootView: view)
+            }
             let window = NSWindow(contentViewController: hosting)
             window.title = "Codec Settings"
-            window.setContentSize(NSSize(width: 500, height: 480))
+            window.setContentSize(NSSize(width: 600, height: 520))
             window.styleMask = [.titled, .closable]
             window.center()
             settingsWindow = window
@@ -199,15 +307,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
         case .transcribing:
             menuBarFilled = true
             menuBarTint = DS.accentBlue
-        case .done:
-            menuBarFilled = false
-            menuBarTint = .gray
+        case .done, .idle:
+            // Don't reset if meeting is actively recording
+            if case .recording = meetingService?.state {
+                menuBarFilled = true
+                menuBarTint = DS.meetingGreen
+            } else {
+                menuBarFilled = false
+                menuBarTint = .gray
+            }
         case .error:
             menuBarFilled = true
             menuBarTint = DS.danger
-        case .idle:
-            menuBarFilled = false
-            menuBarTint = .gray
         }
     }
 }

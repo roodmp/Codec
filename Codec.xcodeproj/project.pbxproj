@@ -18,6 +18,12 @@
 		A014 /* GlobalHotkeyService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F014 /* GlobalHotkeyService.swift */; };
 		A015 /* DictationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F015 /* DictationService.swift */; };
 		A016 /* DictationOverlayWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F016 /* DictationOverlayWindow.swift */; };
+		A017 /* StreamingPreviewService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F017 /* StreamingPreviewService.swift */; };
+		A018 /* CallDetectionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F018 /* CallDetectionService.swift */; };
+		A019 /* SystemAudioCaptureService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F019 /* SystemAudioCaptureService.swift */; };
+		A020 /* MeetingRecordingService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F020 /* MeetingRecordingService.swift */; };
+		A021 /* MeetingSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F021 /* MeetingSettingsView.swift */; };
+		A022 /* MeetingPromptPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F022 /* MeetingPromptPanel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -32,6 +38,12 @@
 		F014 /* GlobalHotkeyService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlobalHotkeyService.swift; sourceTree = "<group>"; };
 		F015 /* DictationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationService.swift; sourceTree = "<group>"; };
 		F016 /* DictationOverlayWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationOverlayWindow.swift; sourceTree = "<group>"; };
+		F017 /* StreamingPreviewService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingPreviewService.swift; sourceTree = "<group>"; };
+		F018 /* CallDetectionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallDetectionService.swift; sourceTree = "<group>"; };
+		F019 /* SystemAudioCaptureService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemAudioCaptureService.swift; sourceTree = "<group>"; };
+		F020 /* MeetingRecordingService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingRecordingService.swift; sourceTree = "<group>"; };
+		F021 /* MeetingSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingSettingsView.swift; sourceTree = "<group>"; };
+		F022 /* MeetingPromptPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingPromptPanel.swift; sourceTree = "<group>"; };
 		PROD /* Codec.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Codec.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -92,6 +104,10 @@
 				F013 /* ModelManager.swift */,
 				F014 /* GlobalHotkeyService.swift */,
 				F015 /* DictationService.swift */,
+				F017 /* StreamingPreviewService.swift */,
+				F018 /* CallDetectionService.swift */,
+				F019 /* SystemAudioCaptureService.swift */,
+				F020 /* MeetingRecordingService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -101,6 +117,8 @@
 			children = (
 				F009 /* SettingsView.swift */,
 				F016 /* DictationOverlayWindow.swift */,
+				F021 /* MeetingSettingsView.swift */,
+				F022 /* MeetingPromptPanel.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -189,6 +207,12 @@
 				A014 /* GlobalHotkeyService.swift in Sources */,
 				A015 /* DictationService.swift in Sources */,
 				A016 /* DictationOverlayWindow.swift in Sources */,
+				A017 /* StreamingPreviewService.swift in Sources */,
+				A018 /* CallDetectionService.swift in Sources */,
+				A019 /* SystemAudioCaptureService.swift in Sources */,
+				A020 /* MeetingRecordingService.swift in Sources */,
+				A021 /* MeetingSettingsView.swift in Sources */,
+				A022 /* MeetingPromptPanel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

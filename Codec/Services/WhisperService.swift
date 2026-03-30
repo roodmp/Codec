@@ -157,6 +157,170 @@ class WhisperService: ObservableObject {
         }
     }
 
+    /// Transcribe a long audio file by splitting into chunks.
+    /// Used for meeting recordings that may be 30+ minutes.
+    /// - Parameters:
+    ///   - audioURL: URL to the WAV file
+    ///   - chunkDuration: Duration of each chunk in seconds (default 1500 = 25 min)
+    ///   - overlap: Overlap between chunks in seconds (default 30)
+    ///   - progressCallback: Called with overall progress 0-1
+    func transcribeChunked(
+        audioURL: URL,
+        chunkDuration: TimeInterval = 1500,
+        overlap: TimeInterval = 30,
+        progressCallback: ((Double) -> Void)? = nil
+    ) async -> Result<(String, [TranscriptionSegment]), TranscriptionError> {
+        guard modelExists else {
+            return .failure(.modelNotFound)
+        }
+
+        let samples: [Float]
+        do {
+            samples = try loadAudioSamples(from: audioURL)
+        } catch {
+            return .failure(.audioReadFailed)
+        }
+
+        let sampleRate: Double = 16000
+        let samplesPerChunk = Int(chunkDuration * sampleRate)
+        let overlapSamples = Int(overlap * sampleRate)
+
+        // If the audio fits in a single chunk, transcribe directly
+        if samples.count <= samplesPerChunk {
+            do {
+                let modelURL = URL(fileURLWithPath: modelPath)
+                let params = WhisperParams(strategy: .greedy)
+                if let lang = WhisperLanguage(rawValue: self.selectedLanguage) {
+                    params.language = lang
+                }
+                var promptPointer: UnsafeMutablePointer<CChar>?
+                let combinedPrompt = [self.vocabularyHints, self.transcriptionPrompt]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: ". ")
+                if !combinedPrompt.isEmpty {
+                    promptPointer = strdup(combinedPrompt)
+                    params.initial_prompt = UnsafePointer(promptPointer)
+                }
+                defer { promptPointer.flatMap { free($0) } }
+
+                let whisper = Whisper(fromFileURL: modelURL, withParams: params)
+                let rawSegments = try await whisper.transcribe(audioFrames: samples)
+
+                let parsed = rawSegments.compactMap { seg -> TranscriptionSegment? in
+                    let text = seg.text.trimmingCharacters(in: .whitespaces)
+                    guard !text.isEmpty, text != "[BLANK_AUDIO]" else { return nil }
+                    return TranscriptionSegment(
+                        startTime: TimeInterval(seg.startTime),
+                        endTime: TimeInterval(seg.endTime),
+                        text: text
+                    )
+                }
+                let fullText = parsed.map(\.text).joined(separator: "\n")
+                progressCallback?(1.0)
+                return .success((fullText, parsed))
+            } catch {
+                return .failure(.transcriptionFailed(error.localizedDescription))
+            }
+        }
+
+        // Build chunk ranges
+        var chunkRanges: [(start: Int, end: Int)] = []
+        var start = 0
+        while start < samples.count {
+            let end = min(start + samplesPerChunk, samples.count)
+            chunkRanges.append((start: start, end: end))
+            let nextStart = start + samplesPerChunk - overlapSamples
+            if nextStart <= start { break } // safety check
+            start = nextStart
+            if end == samples.count { break }
+        }
+
+        let totalChunks = chunkRanges.count
+        var allSegments: [TranscriptionSegment] = []
+        var tempFiles: [URL] = []
+
+        for (index, range) in chunkRanges.enumerated() {
+            // Check for cancellation between chunks
+            if Task.isCancelled { break }
+
+            let chunkSamples = Array(samples[range.start..<range.end])
+            let chunkOffsetMs = Double(range.start) / sampleRate * 1000.0
+
+            let tempURL: URL
+            do {
+                tempURL = try writeSamplesToTempWAV(chunkSamples)
+                tempFiles.append(tempURL)
+            } catch {
+                // If we can't write the chunk, skip it but continue
+                continue
+            }
+
+            do {
+                let modelURL = URL(fileURLWithPath: modelPath)
+                let params = WhisperParams(strategy: .greedy)
+                if let lang = WhisperLanguage(rawValue: self.selectedLanguage) {
+                    params.language = lang
+                }
+                var promptPointer: UnsafeMutablePointer<CChar>?
+                let combinedPrompt = [self.vocabularyHints, self.transcriptionPrompt]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: ". ")
+                if !combinedPrompt.isEmpty {
+                    promptPointer = strdup(combinedPrompt)
+                    params.initial_prompt = UnsafePointer(promptPointer)
+                }
+                defer { promptPointer.flatMap { free($0) } }
+
+                let whisper = Whisper(fromFileURL: modelURL, withParams: params)
+                let chunkAudioSamples = try loadAudioSamples(from: tempURL)
+                let rawSegments = try await whisper.transcribe(audioFrames: chunkAudioSamples)
+
+                let parsed = rawSegments.compactMap { seg -> TranscriptionSegment? in
+                    let text = seg.text.trimmingCharacters(in: .whitespaces)
+                    guard !text.isEmpty, text != "[BLANK_AUDIO]" else { return nil }
+                    return TranscriptionSegment(
+                        startTime: TimeInterval(seg.startTime) + chunkOffsetMs,
+                        endTime: TimeInterval(seg.endTime) + chunkOffsetMs,
+                        text: text
+                    )
+                }
+
+                // Deduplicate overlap: skip segments whose startTime falls before
+                // the previous chunk's last segment endTime
+                if let lastExisting = allSegments.last {
+                    let filtered = parsed.filter { $0.startTime >= lastExisting.endTime }
+                    allSegments.append(contentsOf: filtered)
+                } else {
+                    allSegments.append(contentsOf: parsed)
+                }
+            } catch {
+                // If one chunk fails, continue with what we have
+            }
+
+            progressCallback?(Double(index + 1) / Double(totalChunks))
+        }
+
+        // Clean up temp chunk files
+        for tempURL in tempFiles {
+            try? FileManager.default.removeItem(at: tempURL)
+        }
+
+        let fullText = allSegments.map(\.text).joined(separator: "\n")
+        return .success((fullText, allSegments))
+    }
+
+    private func writeSamplesToTempWAV(_ samples: [Float]) throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("chunk_\(UUID().uuidString).wav")
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+        let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count))!
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        memcpy(buffer.floatChannelData![0], samples, samples.count * MemoryLayout<Float>.size)
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        try file.write(from: buffer)
+        return url
+    }
+
     func cancelTranscription() {
         transcriptionTask?.cancel()
         transcriptionTask = nil
@@ -168,7 +332,7 @@ class WhisperService: ObservableObject {
 
     // MARK: - Audio loading
 
-    private func loadAudioSamples(from url: URL) throws -> [Float] {
+    func loadAudioSamples(from url: URL) throws -> [Float] {
         guard let audioFile = try? AVAudioFile(forReading: url) else {
             throw TranscriptionError.audioReadFailed
         }

@@ -30,6 +30,9 @@ class AudioRecorderService: NSObject, ObservableObject {
     var levelTimer: Timer?
     var startTime: Date?
 
+    private let sampleLock = NSLock()
+    private var accumulatedSamples: [Float] = []
+
     var isRecording: Bool { recordingState == .recording }
 
     override init() {
@@ -117,6 +120,13 @@ class AudioRecorderService: NSObject, ObservableObject {
 
             if error == nil {
                 try? self.audioFile?.write(from: convertedBuffer)
+                if let floatData = convertedBuffer.floatChannelData?[0] {
+                    let count = Int(convertedBuffer.frameLength)
+                    let samples = Array(UnsafeBufferPointer(start: floatData, count: count))
+                    self.sampleLock.lock()
+                    self.accumulatedSamples.append(contentsOf: samples)
+                    self.sampleLock.unlock()
+                }
                 // Update audio level
                 let channelData = buffer.floatChannelData?[0]
                 if let data = channelData {
@@ -164,6 +174,9 @@ class AudioRecorderService: NSObject, ObservableObject {
         audioEngine.stop()
         audioFile = nil
         durationTimer?.invalidate()
+        sampleLock.lock()
+        accumulatedSamples.removeAll()
+        sampleLock.unlock()
         recordingState = .processing
 
         let url = recordingURL
@@ -179,6 +192,9 @@ class AudioRecorderService: NSObject, ObservableObject {
         recordingDuration = 0
         audioLevel = 0
         recordingState = .idle
+        sampleLock.lock()
+        accumulatedSamples.removeAll()
+        sampleLock.unlock()
         if let url = recordingURL {
             try? FileManager.default.removeItem(at: url)
         }
@@ -191,7 +207,7 @@ class AudioRecorderService: NSObject, ObservableObject {
         }
     }
 
-    func formattedDuration(_ duration: TimeInterval) -> String {
+    static func formatDuration(_ duration: TimeInterval) -> String {
         let hours = Int(duration) / 3600
         let minutes = (Int(duration) % 3600) / 60
         let seconds = Int(duration) % 60
@@ -207,6 +223,19 @@ class AudioRecorderService: NSObject, ObservableObject {
         recordingState = .idle
         savedRecordingURL = nil
         errorMessage = nil
+        sampleLock.lock()
+        accumulatedSamples.removeAll()
+        sampleLock.unlock()
+    }
+
+    /// Returns the last `maxCount` accumulated 16kHz mono samples (or all if fewer).
+    func snapshotSamples(last maxCount: Int? = nil) -> [Float] {
+        sampleLock.lock()
+        defer { sampleLock.unlock() }
+        if let maxCount, accumulatedSamples.count > maxCount {
+            return Array(accumulatedSamples.suffix(maxCount))
+        }
+        return accumulatedSamples
     }
 
     // MARK: - Input device selection

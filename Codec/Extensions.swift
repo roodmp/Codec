@@ -45,6 +45,7 @@ enum DS {
     static let accentBlue    = Color(hex: "3B82F6")
     static let danger        = Color(hex: "EF4444")
     static let warning       = Color(hex: "F59E0B")
+    static let meetingGreen  = Color(hex: "22C55E")
 
     // Corner radii — macOS 26 uses more generous curves
     static let radiusSm: CGFloat  = 8

@@ -19,18 +19,23 @@ final class DictationService: ObservableObject {
     @Published var audioLevel: Float = 0
     /// Recording duration in seconds, forwarded from the recorder
     @Published var recordingDuration: TimeInterval = 0
+    /// Live transcription preview text, updated every ~2s while recording
+    @Published var streamingPreviewText: String = ""
 
     private let audioRecorder: AudioRecorderService
     private let whisperService: WhisperService
+    private let streamingPreview: StreamingPreviewService
     private var levelCancellable: AnyCancellable?
     private var durationCancellable: AnyCancellable?
+    private var previewCancellable: AnyCancellable?
     private var onStateChange: ((State) -> Void)?
     /// The app that was frontmost when dictation started — paste goes back here
     private var targetApp: NSRunningApplication?
 
-    init(audioRecorder: AudioRecorderService, whisperService: WhisperService) {
+    init(audioRecorder: AudioRecorderService, whisperService: WhisperService, streamingPreview: StreamingPreviewService) {
         self.audioRecorder = audioRecorder
         self.whisperService = whisperService
+        self.streamingPreview = streamingPreview
 
         levelCancellable = audioRecorder.$audioLevel
             .receive(on: DispatchQueue.main)
@@ -39,6 +44,12 @@ final class DictationService: ObservableObject {
         durationCancellable = audioRecorder.$recordingDuration
             .receive(on: DispatchQueue.main)
             .assign(to: \.recordingDuration, on: self)
+
+        previewCancellable = streamingPreview.$previewText
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] text in
+                self?.streamingPreviewText = text
+            }
     }
 
     /// Called by the global hotkey — toggles recording on/off
@@ -85,9 +96,14 @@ final class DictationService: ObservableObject {
         audioRecorder.startRecording()
         updateState(.recording)
         playStartSound()
+
+        if UserDefaults.standard.object(forKey: "liveTranscriptionPreview") as? Bool ?? true {
+            streamingPreview.startPreviewing()
+        }
     }
 
     private func stopAndTranscribe() {
+        streamingPreview.stopPreviewing()
         updateState(.transcribing)
         playStopSound()
 
