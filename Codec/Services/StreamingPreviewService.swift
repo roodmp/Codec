@@ -71,10 +71,11 @@ final class StreamingPreviewService: ObservableObject {
         previewTask = Task { [weak self] in
             do {
                 let segments = try await whisper.transcribe(audioFrames: samples)
-                let text = segments
+                let rawText = segments
                     .map { $0.text.trimmingCharacters(in: .whitespaces) }
                     .filter { !$0.isEmpty && $0 != "[BLANK_AUDIO]" }
                     .joined(separator: " ")
+                let text = DictationService.stripFillers(rawText)
                 await MainActor.run {
                     if !text.isEmpty {
                         self?.previewText = text

@@ -63,7 +63,7 @@ struct MeetingMenuSection: View {
         case .saved:
             Text("Transcription saved")
         case .idle, .prompted, .error:
-            Button("Record Meeting") {
+            Button("Record Meeting (Beta)") {
                 meetingService.startManualRecording()
             }
         }

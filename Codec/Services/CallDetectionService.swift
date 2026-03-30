@@ -51,9 +51,6 @@ class CallDetectionService: ObservableObject {
 
     // MARK: - Private
 
-    /// Stores `self` so that C-style callbacks can reach the Swift instance.
-    private static weak var shared: CallDetectionService?
-
     private var listenedDevices: [(AudioDeviceID, AudioObjectPropertyListenerBlock)] = []
     private var graceTimer: Timer?
 
@@ -99,7 +96,6 @@ class CallDetectionService: ObservableObject {
     func startMonitoring() {
         guard !isMonitoring else { return }
 
-        Self.shared = self
         let devices = Self.enumerateInputDevices()
         logger.info("Starting monitoring. Found \(devices.count) input device(s).")
 
@@ -148,12 +144,11 @@ class CallDetectionService: ObservableObject {
         graceTimer = nil
 
         isMonitoring = false
-        Self.shared = nil
     }
 
     // MARK: - Device Activity
 
-    func handleDeviceActivityChange(deviceID: AudioDeviceID) {
+    private func handleDeviceActivityChange(deviceID: AudioDeviceID) {
         let isActive = Self.isDeviceRunningSomewhere(deviceID)
         logger.info("Device \(deviceID) activity changed: \(isActive ? "active" : "inactive")")
 

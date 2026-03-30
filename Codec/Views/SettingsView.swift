@@ -7,7 +7,7 @@ import SwiftWhisper
 enum SettingsTab: String, CaseIterable, Identifiable {
     case general = "General"
     case transcription = "Transcription"
-    case meetings = "Meetings"
+    case meetings = "Meetings (Beta)"
     case permissions = "Permissions"
     case about = "About"
 

@@ -52,10 +52,26 @@ class SystemAudioCaptureService: NSObject, ObservableObject {
             throw SystemAudioCaptureError.noScreenRecordingPermission
         }
 
-        // Get shareable content and find the target app
+        // Get shareable content
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
 
-        guard let targetApp = content.applications.first(where: { $0.bundleIdentifier == appBundleID }) else {
+        guard let display = content.displays.first else {
+            throw SystemAudioCaptureError.streamConfigurationFailed
+        }
+
+        // Build content filter: app-specific if bundle ID provided, display-wide for manual recording
+        let contentFilter: SCContentFilter
+        if !appBundleID.isEmpty,
+           let targetApp = content.applications.first(where: { $0.bundleIdentifier == appBundleID }) {
+            contentFilter = SCContentFilter(display: display,
+                                            including: [targetApp],
+                                            exceptingWindows: [])
+        } else if appBundleID.isEmpty {
+            // Manual recording: capture all system audio
+            contentFilter = SCContentFilter(display: display,
+                                            excludingApplications: [],
+                                            exceptingWindows: [])
+        } else {
             throw SystemAudioCaptureError.appNotFound(appBundleID)
         }
 
@@ -74,14 +90,6 @@ class SystemAudioCaptureService: NSObject, ObservableObject {
 
         audioFile = file
 
-        // Configure SCStream for system audio capture (app-level filter)
-        guard let display = content.displays.first else {
-            throw SystemAudioCaptureError.streamConfigurationFailed
-        }
-        let appFilter = SCContentFilter(display: display,
-                                        including: [targetApp],
-                                        exceptingWindows: [])
-
         let streamConfig = SCStreamConfiguration()
         streamConfig.capturesAudio = true
         streamConfig.excludesCurrentProcessAudio = false
@@ -91,7 +99,7 @@ class SystemAudioCaptureService: NSObject, ObservableObject {
         streamConfig.width = 2
         streamConfig.height = 2
 
-        let stream = SCStream(filter: appFilter, configuration: streamConfig, delegate: nil)
+        let stream = SCStream(filter: contentFilter, configuration: streamConfig, delegate: nil)
         try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: DispatchQueue(label: "com.codec.systemAudioCapture"))
         scStream = stream
 
@@ -117,7 +125,9 @@ class SystemAudioCaptureService: NSObject, ObservableObject {
 
         // Stop SCStream
         if let stream = scStream {
-            stream.stopCapture { _ in }
+            stream.stopCapture { error in
+                if let error { print("[SystemAudioCapture] stopCapture error: \(error)") }
+            }
             scStream = nil
         }
 

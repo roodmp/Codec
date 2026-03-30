@@ -17,7 +17,7 @@ enum MeetingState: Equatable {
 }
 
 @available(macOS 13.0, *)
-class MeetingRecordingService: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
+class MeetingRecordingService: NSObject, ObservableObject {
 
     // MARK: - Published State
 
@@ -62,8 +62,6 @@ class MeetingRecordingService: NSObject, ObservableObject, UNUserNotificationCen
     // MARK: - Setup
 
     func setup() {
-        UNUserNotificationCenter.current().delegate = self
-
         callDetection.onCallStarted = { [weak self] app in
             self?.handleCallStarted(app)
         }
@@ -71,12 +69,6 @@ class MeetingRecordingService: NSObject, ObservableObject, UNUserNotificationCen
         callDetection.onCallEnded = { [weak self] session in
             self?.handleCallEnded(session)
         }
-
-        // Register notification category once
-        let startAction = UNNotificationAction(identifier: "START_RECORDING", title: "Start Recording", options: [.foreground])
-        let skipAction = UNNotificationAction(identifier: "SKIP_RECORDING", title: "Skip", options: [])
-        let category = UNNotificationCategory(identifier: "MEETING_PROMPT", actions: [startAction, skipAction], intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([category])
 
         if meetingDetectionEnabled {
             callDetection.startMonitoring()
@@ -227,38 +219,6 @@ class MeetingRecordingService: NSObject, ObservableObject, UNUserNotificationCen
         promptPanel = nil
     }
 
-    // MARK: - UNUserNotificationCenterDelegate
-
-    func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification,
-        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-    ) {
-        // Show notification as banner even when the app is active / LSUIElement
-        completionHandler([.banner, .sound])
-    }
-
-    func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse,
-        withCompletionHandler completionHandler: @escaping () -> Void
-    ) {
-        switch response.actionIdentifier {
-        case "START_RECORDING":
-            if case .prompted(let appName) = state {
-                if let app = callDetection.monitoredApps.first(where: { $0.name == appName }) {
-                    startRecording(for: app)
-                }
-            }
-        case "SKIP_RECORDING":
-            state = .idle
-        default:
-            break
-        }
-
-        completionHandler()
-    }
-
     // MARK: - Transcription
 
     private func transcribeAndSave(audioURL: URL, appName: String, startTime: Date) {
@@ -274,6 +234,9 @@ class MeetingRecordingService: NSObject, ObservableObject, UNUserNotificationCen
             )
 
             await MainActor.run {
+                // Always clean up the temp audio file
+                defer { try? FileManager.default.removeItem(at: audioURL) }
+
                 switch result {
                 case .success(let (_, segments)):
                     do {
@@ -282,9 +245,6 @@ class MeetingRecordingService: NSObject, ObservableObject, UNUserNotificationCen
                             appName: appName,
                             startTime: startTime
                         )
-
-                        // Clean up temp audio file
-                        try? FileManager.default.removeItem(at: audioURL)
 
                         self.state = .saved(url: savedURL)
                         self.sendCompletionNotification(fileURL: savedURL)
@@ -362,7 +322,7 @@ class MeetingRecordingService: NSObject, ObservableObject, UNUserNotificationCen
     private func sendCompletionNotification(fileURL: URL) {
         let content = UNMutableNotificationContent()
         content.title = "Meeting transcription complete"
-        content.body = fileURL.path
+        content.body = fileURL.lastPathComponent
 
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 0.1, repeats: false)
         let request = UNNotificationRequest(identifier: "meeting-complete-\(UUID().uuidString)", content: content, trigger: trigger)

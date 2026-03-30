@@ -138,11 +138,19 @@ final class DictationService: ObservableObject {
 
     private static func cleanForDictation(_ text: String) -> String {
         let bulletPrefixes = ["- ", "• ", "* ", "· "]
+
         // Strip whisper noise annotations like [wind blowing], [BLANK_AUDIO], (music), etc.
         let noisePattern = try! NSRegularExpression(pattern: "\\[.*?\\]|\\(.*?\\)")
         var cleaned = noisePattern.stringByReplacingMatches(
             in: text, range: NSRange(text.startIndex..., in: text), withTemplate: ""
         )
+
+        // Strip filler words (word-boundary match to avoid mangling "hum", "umbrella", etc.)
+        cleaned = Self.stripFillers(cleaned)
+
+        // Collapse repeated phrases (Whisper hallucination: "Thank you. Thank you. Thank you." → "Thank you.")
+        cleaned = Self.collapseRepetitions(cleaned)
+
         // Collapse multiple spaces left by removals
         while cleaned.contains("  ") { cleaned = cleaned.replacingOccurrences(of: "  ", with: " ") }
 
@@ -157,6 +165,28 @@ final class DictationService: ObservableObject {
             }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
+    }
+
+    /// Remove filler words that appear as standalone words.
+    static func stripFillers(_ text: String) -> String {
+        let pattern = try! NSRegularExpression(
+            pattern: "\\b(um|uh|er|ah|hmm|mm|mhm|erm|uhh|umm)\\b,?",
+            options: .caseInsensitive
+        )
+        return pattern.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: ""
+        )
+    }
+
+    /// Collapse 3+ consecutive repetitions of short phrases (1-4 words) into one instance.
+    private static func collapseRepetitions(_ text: String) -> String {
+        let pattern = try! NSRegularExpression(
+            pattern: "\\b(\\w+(?:\\s+\\w+){0,3})[.!?,;]*(?:\\s+\\1[.!?,;]*){2,}",
+            options: .caseInsensitive
+        )
+        return pattern.stringByReplacingMatches(
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1"
+        )
     }
 
     // MARK: - Paste into active app
